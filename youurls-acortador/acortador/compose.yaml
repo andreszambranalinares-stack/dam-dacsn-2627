@@ -1,0 +1,60 @@
+services:
+  web:
+    image: nginx:1.30
+    ports:
+      - "${PUERTO:-8080}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - codigo:/var/www/html:ro
+    networks:
+      - frontal
+    depends_on:
+      - yourls
+    restart: unless-stopped
+
+  yourls:
+    image: yourls:1.10.6-fpm
+    environment:
+      YOURLS_SITE: ${DIRECCION:?Falta DIRECCION en .env}
+      YOURLS_USER: ${ADMIN_USUARIO:-admin}
+      YOURLS_PASS: ${ADMIN_PASSWORD:?Falta ADMIN_PASSWORD en .env}
+      YOURLS_DB_HOST: bd
+      YOURLS_DB_NAME: ${BD_NOMBRE:-yourls}
+      YOURLS_DB_USER: ${BD_USUARIO:-yourls}
+      YOURLS_DB_PASS: ${BD_PASSWORD:?Falta BD_PASSWORD en .env}
+    volumes:
+      - codigo:/var/www/html
+    networks:
+      - frontal
+      - interna
+    depends_on:
+      bd:
+        condition: service_healthy
+    restart: unless-stopped
+
+  bd:
+    image: mariadb:11.8
+    environment:
+      MARIADB_DATABASE: ${BD_NOMBRE:-yourls}
+      MARIADB_USER: ${BD_USUARIO:-yourls}
+      MARIADB_PASSWORD: ${BD_PASSWORD:?Falta BD_PASSWORD en .env}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - datos-bd:/var/lib/mysql
+    networks:
+      - interna
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  codigo:
+  datos-bd:
+
+networks:
+  frontal:
+  interna:

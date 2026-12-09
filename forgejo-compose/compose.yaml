@@ -1,0 +1,103 @@
+services:
+#FORJA
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:17
+    ports:
+      - "${PUERTO:-3000}:3000"
+      - "${PUERTO_SSH:-2222}:22"
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      #DATABASE
+      - FORGEJO__database__DB_TYPE=postgres
+      - FORGEJO__database__HOST=bd:5432
+      - FORGEJO__database__NAME=${BD_NOMBRE:-forgejo}
+      - FORGEJO__database__USER=${BD_USUARIO:-forgejo}
+      - FORGEJO__database__PASSWD=${BD_CONTRASENA:?falta en el fichero .env}
+      #SERVER
+      - FORGEJO__server__DOMAIN=${DIRECCION:?falta en el fichero .env}
+      - FORGEJO__server__ROOT_URL=http://${DIRECCION}:${PUERTO:-3000}/
+      - FORGEJO__server__SSH_PORT=${PUERTO_SSH:-2222}
+      - FORGEJO__server__SSH_LISTEN_PORT=22
+      #SECURITY
+      - FORGEJO__security__INSTALL_LOCK=true
+      #MAILER
+      - FORGEJO__mailer__ENABLED=true
+      - FORGEJO__mailer__PROTOCOL=smtp
+      - FORGEJO__mailer__SMTP_ADDR=correo
+      - FORGEJO__mailer__SMTP_PORT=1025
+      - FORGEJO__mailer__FROM=forgejo@forgejo.local
+      #CACHE
+      - FORGEJO__cache__ADAPTER=redis
+      - FORGEJO__cache__HOST=redis://:${REDIS_CONTRASENA:?falta en el fichero .env}@cache:6379/0
+      #SESSION
+      - FORGEJO__session__PROVIDER=redis
+      - FORGEJO__session__PROVIDER_CONFIG=redis://:${REDIS_CONTRASENA}@cache:6379/0
+      #QUEUE
+      - FORGEJO__queue__TYPE=redis
+      - FORGEJO__queue__CONN_STR=redis://:${REDIS_CONTRASENA}@cache:6379/0
+    volumes:
+      - forgejo_datos:/data
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      bd:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      correo:
+        condition: service_started
+    networks:
+      - interna
+    restart: unless-stopped
+
+#BASE DE DATOS
+  bd:
+    image: postgres:18
+    volumes:
+      - bd_datos:/var/lib/postgresql
+    environment:
+      - POSTGRES_DB=${BD_NOMBRE:-forgejo}
+      - POSTGRES_USER=${BD_USUARIO:-forgejo}
+      - POSTGRES_PASSWORD=${BD_CONTRASENA:?falta en el fichero .env}
+    networks:
+      - interna
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+#CORREO
+  correo:
+    image: axllent/mailpit:v1.32
+    ports:
+      - "${PUERTO_CORREO:-8025}:8025"
+    networks:
+      - interna
+    restart: unless-stopped
+
+#CACHE (redis)
+  cache:
+    image: redis:7.2
+    environment:
+      - REDIS_PASSWORD=${REDIS_CONTRASENA:?falta en el fichero .env}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - cache_datos:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - interna
+    restart: unless-stopped
+
+volumes:
+  forgejo_datos:
+  bd_datos:
+  cache_datos:
+networks:
+  interna:
